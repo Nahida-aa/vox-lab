@@ -167,3 +167,59 @@ SMT 超线程对 Demucs 密集矩阵运算帮助有限（约 5%），这是因�
 - openblas 0.3.33
 - Demucs submodule (htdemucs_ft)
 - demucs.cpp submodule (ggml + Eigen + OpenBLAS + OpenMP)
+
+## ORT Execution Provider A/B（实验室工具）
+
+`ort-ep-ab.py` 用**同一份 ONNX 图、同一份前后处理**，只切换 ONNX Runtime 的
+Execution Provider，让使用者按自己的机器/驱动自己选路径；它不替代任何现有推理实现。
+
+原 ORT Demucs 的 TS 源码已从工作树删除（只剩 LocalDub git 历史），本工具按
+`13e14b38:packages/cli/src/ml/demucs/demucs.ts` 复刻了前后处理：7.8 s 分段、
+50 % overlap、Hann OLA、文件级 mono mean/std 归一化，同时修掉了原实现多 stem 时
+`outWeight` 被重复累加的问题。STFT/iSTFT 都在 ONNX 图内（`/real_stft` 56 节点、
+`/real_istft` 16384 节点），本工具不在 host 侧做 FFT。
+
+```bash
+# 环境与模型（默认 DEMUCS_ONNX_DIR=/home/aa/repos/env_ls/LocalDub/data/models/demucs）
+PY=/home/aa/repos/env_ls/LocalDub/.venv/bin/python
+uv pip install --python $PY onnxruntime numpy onnxruntime-ep-webgpu
+
+# 单个配置
+$PY packages/benchmark/separate/ort-ep-ab.py --ep cpu --audio packages/benchmark/ref/short.wav
+AMD_VULKAN_ICD=RADV $PY packages/benchmark/separate/ort-ep-ab.py --ep webgpu \
+  --audio packages/benchmark/ref/short.wav
+
+# 三个配置顺序跑（各自独立进程，避免 Dawn 多 session 泄漏），结果写 JSONL
+AMD_VULKAN_ICD=RADV $PY packages/benchmark/separate/ort-ep-ab.py --suite \
+  --audio packages/benchmark/ref/medium.wav --rounds 3 \
+  --json-out packages/benchmark/separate/results/ort-ep-ab-medium.json
+
+# 唯一曾完整跑完的 WebGPU 配置：关掉 ORT 图优化
+AMD_VULKAN_ICD=RADV $PY packages/benchmark/separate/ort-ep-ab.py --ep webgpu \
+  --no-graph-opt --audio packages/benchmark/ref/short.wav
+```
+
+输出是 JSONL，字段含 `load_s` / `gen_s` / `gen_s_rounds` / `rtf` /
+`nodes_by_provider` / `graph_capture`；失败（含 device-lost）也会作为带 `error`
+字段的结果记录下来，不会中断 suite。
+
+### 首轮实测（`short.wav` 10 s，`stems=vocals`）
+
+| 配置 | 结果 | 备注 |
+|------|------|------|
+| CPU EP | RTF 0.65–1.56（多次运行波动大） | 与历史 vocals RTF 1.397 同量级 |
+| WebGPU EP（默认优化） | `VK_ERROR_DEVICE_LOST`（buffer download 失败） | profile: 3192 个节点标为 WebGPU |
+| WebGPU EP（禁用图优化） | 同样 device-lost | profile: 4100 WebGPU / 22908 CPU 节点 |
+| WebGPU + graph capture | session 创建即失败 | "all compute graph nodes have not been partitioned to WebGPU" |
+
+**为什么波动大**：这台机器当时 swap 已用 27/27 Gi、可用内存约 7 GiB，同一配置重复跑
+RTF 能差 2 倍。请用 `--rounds 3` 取中位数，并成对跑，不要拿单次数字下结论。
+
+**对照口径**：以上只比较 ORT 自己的 EP。跨实现的参考值在
+`docs/research/demucs/README.md:20-27`（`demucs-wgpu` Vulkan RTF 0.11 / ft 0.45、
+libtorch CPU 1.03、Burn wgpu 2.41），但那是不同时间、不同前后处理（25 % overlap、
+无 shift）的独立测量，**不能**与本表混算加速比。
+
+**已知限制**：只支持 4 个 `*_fp16weights.onnx` 专家模型；无 shifts；50 % overlap
+（与 `demucs-wgpu` 的 25 % 不同）；WebGPU 4-stem bag 会开 4 个 session，按
+`docs/webgpu-oom.md` 的 Dawn 泄漏记录有 device-lost 风险，suite 因此用独立进程。
