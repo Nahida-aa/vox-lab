@@ -12,18 +12,18 @@
 ## 使用
 ```bash
 # 跑全部后端（推荐）
-bun run packages/benchmark/asr/whisper/run-all.ts
+python3 packages/benchmark/asr/whisper/run_all.py
 
 # 仅 faster-whisper
-bun run packages/benchmark/asr/whisper/run-fw.ts
+python3 packages/benchmark/asr/whisper/run_fw.py
 
 # 仅 whisper-pytorch
-bun run packages/benchmark/asr/whisper/run-wp.ts
+python3 packages/benchmark/asr/whisper/run_wp.py
 
 # 仅 whisper-cli (GPU + CPU)
-bun run packages/benchmark/asr/whisper/run-whisper-cli.ts
+python3 packages/benchmark/asr/whisper/run_whisper_cli.py
 ```
-结果写入 `results/whisper-bench.json`（`run-all.ts` 合并模式）或各后端独立 JSON 文件。
+结果写入 `results/whisper-bench.json`（`run_all.py` 合并模式）或各后端独立 JSON 文件。
 
 ## 结果 (2026-06-09, updated 2026-06-10)
 
@@ -67,5 +67,5 @@ bun run packages/benchmark/asr/whisper/run-whisper-cli.ts
 - **模型**：`large-v3-turbo`
 - **`--benchmark-load`**：只 `import + load_model`，不 transcribe，独立测加载时间
 - **去缓存**：每个测试轮次用唯一 session 目录，跑完删除
-- **`run-all.ts` 合并模式**：追加到已有的 `whisper-bench.json`，不会覆盖之前跑过的结果
-- 已有文件（`ts-onnx-*.json`、`py-*.json`）不受影响
+- **`run_all.py` 合并模式**：追加到已有的 `whisper-bench.json`，不会覆盖之前跑过的结果
+- 已有文件（`py-*.json`）不受影响；原 `nodejs-ONNX.ts` 已由 `py-onnx-rocm.py` 覆盖
