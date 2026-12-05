@@ -8,7 +8,7 @@
 | 后端 | 路径 | 模型加载方式 | 推理引擎 | 支持 shifts |
 |------|------|------------|---------|------------|
 | **PyTorch** | `scripts/separate/run.py` | 每次子进程从头加载 | PyTorch CPU | 1 / 3（通过 `--shifts`） |
-| **ORT** | `Demucs` class (onnxruntime-node) | InferenceSession 创建 | onnxruntime-node CPU | 无 shift 机制 |
+| **ORT** | `Demucs` class (`packages/demucs/onnx_py`) | InferenceSession 创建 | onnxruntime CPU | 无 shift 机制 |
 | **GGML** | `demucs_mt.cpp.main` (C++) | 每次子进程加载 | Eigen + OpenBLAS + OpenMP | 仅 shift=1（硬编码） |
 
 **RTF 定义**：三个后端统一为 `processTimeS / durationS`，其中 `processTimeS = totalTimeS - loadTimeS`（不含模型加载时间）。
@@ -16,25 +16,25 @@
 ## 使用
 ```bash
 # 跑全部后端
-bun run packages/benchmark/separate/run-all.ts
+python3 packages/benchmark/separate/run_all.py
 
 # 仅 GGML（推荐先装 openblas）
-OMP_NUM_THREADS=2 bun run packages/benchmark/separate/run-ggml.ts
+OMP_NUM_THREADS=2 python3 packages/benchmark/separate/run_ggml.py
 
-# 仅 ONNX
-bun run packages/benchmark/separate/run-onnx.ts
+# 仅 ONNX（需 packages/demucs/onnx_py 实现）
+python3 packages/benchmark/separate/run_onnx.py
 
 # 仅 PyTorch（默认 shifts=3）
-bun run packages/benchmark/separate/run-pytorch.ts
+python3 packages/benchmark/separate/run_pytorch.py
 
 # 视频实测：对比 GGML (shift=1) vs PyTorch (shifts=1/3)，保存 WAV
-bun run packages/benchmark/separate/run-video.ts
+python3 packages/benchmark/separate/run_video.py
 
 # ORT 视频实测
-bun run packages/benchmark/separate/run-video-onnx.ts
+python3 packages/benchmark/separate/run_video_onnx.py
 
 # WER/CER 质量对比（需 whisper-cli + ground truth）
-bun run packages/benchmark/separate/compute/run-wer.ts
+python3 packages/benchmark/separate/compute/run_wer.py
 ```
 
 结果写入 `results/separate-bench.json`。
@@ -144,7 +144,7 @@ SMT 超线程对 Demucs 密集矩阵运算帮助有限（约 5%），这是因�
 
 ## ASR 分段人工标注对比
 
-`compute/asr_seg_compare.ts` 将各后端 ASR 结果逐段与人工标注 (`packages/benchmark/ref/metadata/srt_manual.json`) 按时间对齐，统计：
+`compute/asr_seg_compare.py` 将各后端 ASR 结果逐段与人工标注 (`packages/benchmark/ref/metadata/srt_manual.json`) 按时间对齐，统计：
 
 | 指标 | 说明 |
 |------|------|
@@ -173,7 +173,8 @@ SMT 超线程对 Demucs 密集矩阵运算帮助有限（约 5%），这是因�
 `ort-ep-ab.py` 用**同一份 ONNX 图、同一份前后处理**，只切换 ONNX Runtime 的
 Execution Provider，让使用者按自己的机器/驱动自己选路径；它不替代任何现有推理实现。
 
-原 ORT Demucs 的 TS 源码已从工作树删除（只剩 LocalDub git 历史），本工具按
+原 ORT Demucs 的 TS 源码已从工作树删除（只剩 LocalDub git 历史），
+`packages/demucs/onnx_py/demucs.py` 及本工具按其
 `13e14b38:packages/cli/src/ml/demucs/demucs.ts` 复刻了前后处理：7.8 s 分段、
 50 % overlap、Hann OLA、文件级 mono mean/std 归一化，同时修掉了原实现多 stem 时
 `outWeight` 被重复累加的问题。STFT/iSTFT 都在 ONNX 图内（`/real_stft` 56 节点、
