@@ -68,7 +68,11 @@ impl VoxCPMCloud {
             PredictionInput::from_value(text),
             PredictionInput::from_value(&self.control_instruction),
             PredictionInput::from_file(reference_wav_path),
-            PredictionInput::from_value(false),
+            // 有参考音频转写时启用 prompt_wav + prompt_text 模式（文本引导，
+            // 提升克隆音色/韵律对齐）。没有转写时保持 isolated 克隆。
+            // 服务端 app.py 会把该 ref_wav 同时设为 prompt_wav_path 和 reference_wav_path，
+            // 满足模型层「两者必须配对」的约束。
+            PredictionInput::from_value(prompt_text.is_some()),
             PredictionInput::from_value(prompt_text.unwrap_or("")),
             PredictionInput::from_value(cfg_value),
             PredictionInput::from_value(false),
